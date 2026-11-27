@@ -4,7 +4,14 @@
 # at different zooms (2.7x and 4x the face box: skin texture, and the edges of a phone or print held up
 # to the camera). ~2 MB together, a few ms, and only run on frames that already match a staff member.
 FROM python:3.11-slim AS fas
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+# Same mirror hardening as the runtime stage below (https, retries), but give up with an error after the
+# last attempt: a Debian mirror mid-sync answers 404 for the package index and failed builds here before.
+RUN sed -i 's#http://deb.debian.org#https://deb.debian.org#g' /etc/apt/sources.list.d/debian.sources && \
+    echo 'Acquire::Retries "10"; Acquire::http::Timeout "30";' > /etc/apt/apt.conf.d/80-retries && \
+    for i in 1 2 3 4 5; do \
+      apt-get update && apt-get install -y --no-install-recommends --fix-missing git ca-certificates && break; \
+      [ "$i" = 5 ] && exit 1; echo "apt attempt $i failed, retrying…"; sleep 10; \
+    done && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 https://github.com/minivision-ai/Silent-Face-Anti-Spoofing /fas
 RUN pip install --no-cache-dir torch onnx --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
 RUN mkdir -p /out && cd /fas && python - <<'PY'
